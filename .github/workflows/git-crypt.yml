@@ -48,6 +48,9 @@ jobs:
           echo "$GIT_CRYPT_SHA256  out/git-crypt-$GIT_CRYPT_VERSION.tar.gz" | sha256sum -c -
           curl -fsSL --retry 3 -o "out/openssl-$OPENSSL_VERSION.tar.gz" "$OPENSSL_URL"
           echo "$OPENSSL_SHA256  out/openssl-$OPENSSL_VERSION.tar.gz" | sha256sum -c -
+          # The build script and its pins: with the sources, the complete
+          # corresponding source of the binaries (GPLv3 section 6).
+          cp scripts/build-git-crypt.sh versions.env out/
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -58,7 +61,7 @@ jobs:
             echo "$tag is already published; Folio pins its files, so it is never replaced." >&2
             exit 1
           fi
-          (cd out && sha256sum *.tar.gz > SHA256SUMS)
+          (cd out && sha256sum *.tar.gz build-git-crypt.sh versions.env > SHA256SUMS)
           cat > notes.md <<NOTES
           git-crypt $GIT_CRYPT_VERSION for macOS 13 or later, arm64 and x64, with OpenSSL $OPENSSL_VERSION linked statically. Built by this repository's git-crypt workflow from the sources attached here.
           NOTES
