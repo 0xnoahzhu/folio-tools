@@ -1,0 +1,65 @@
+# Builds git-crypt for macOS (arm64 and x64, OpenSSL linked statically) and
+# publishes it as the release `git-crypt-<version>`, with the sources it was
+# built from. Folio pins each archive by sha256 in its signed tools.lock.json,
+# so a published release is never changed: a new build is a new version.
+name: git-crypt
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: scripts/build-git-crypt.sh ${{ matrix.arch }} out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: git-crypt-${{ matrix.arch }}
+          path: out/*.tar.gz
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: out
+          merge-multiple: true
+      - name: Fetch the sources
+        run: |
+          source versions.env
+          curl -fsSL --retry 3 -o "out/git-crypt-$GIT_CRYPT_VERSION.tar.gz" "$GIT_CRYPT_URL"
+          echo "$GIT_CRYPT_SHA256  out/git-crypt-$GIT_CRYPT_VERSION.tar.gz" | sha256sum -c -
+          curl -fsSL --retry 3 -o "out/openssl-$OPENSSL_VERSION.tar.gz" "$OPENSSL_URL"
+          echo "$OPENSSL_SHA256  out/openssl-$OPENSSL_VERSION.tar.gz" | sha256sum -c -
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          source versions.env
+          tag="git-crypt-$GIT_CRYPT_VERSION"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "$tag is already published; Folio pins its files, so it is never replaced." >&2
+            exit 1
+          fi
+          (cd out && sha256sum *.tar.gz > SHA256SUMS)
+          cat > notes.md <<NOTES
+          git-crypt $GIT_CRYPT_VERSION for macOS 13 or later, arm64 and x64, with OpenSSL $OPENSSL_VERSION linked statically. Built by this repository's git-crypt workflow from the sources attached here.
+          NOTES
+          gh release create "$tag" --title "git-crypt $GIT_CRYPT_VERSION" --notes-file notes.md out/*
